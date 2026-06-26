@@ -69,3 +69,18 @@ variable "public_cidr_block" {
   type        = string
   default     = null
 }
+
+variable "dereg-delay" {
+  type    = string
+  default = "10"
+}
+
+variable "instance_type" {
+  type    = string
+  default = "t3.micro"
+}
+
+variable "script_path" {
+  type    = string
+  default = null
+}

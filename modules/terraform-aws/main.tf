@@ -132,20 +132,20 @@ resource "aws_security_group" "WebSG" {
   tags = {
     Name = "web-server-sg"
   }
+}
 
-  ingress {
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_vpc_security_group_ingress_rule" "allow_http_web" {
+  security_group_id = aws_security_group.WebSG.id
+  from_port         = 80
+  to_port           = 80
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+}
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_vpc_security_group_egress_rule" "allow_all_traffict_web" {
+  security_group_id = aws_security_group.WebSG.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
 }
 
 resource "aws_security_group" "ALBSG" {
@@ -154,46 +154,253 @@ resource "aws_security_group" "ALBSG" {
   tags = {
     Name = "alb-sg"
   }
+}
 
-  ingress {
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_vpc_security_group_ingress_rule" "allow_http_alb" {
+  security_group_id = aws_security_group.ALBSG.id
+  from_port         = 80
+  to_port           = 80
+  ip_protocol       = "tcp"
+  cidr_ipv4         = "0.0.0.0/0"
+}
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+resource "aws_vpc_security_group_egress_rule" "allow_all_traffict_alb" {
+  security_group_id = aws_security_group.ALBSG.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
 }
 
 
 # ==================== IAM ====================
-resource "aws_iam_role" "ec2_sm" {
+
+resource "aws_iam_role" "EC2_Role_SSM" {
   name = "EC2_Role_SSM"
 
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          Service = "://amazonaws.com"
-        }
-      }
-    ]
-  })
+  assume_role_policy = data.aws_iam_policy_document.assume_role.json
   tags = {
     Name = "EC2_SSM"
   }
 }
 
-resource "aws_iam_policy_attachment" "ssm_attachment" {
-  name       = "ssm-attachment"
-  roles      = [aws_iam_role.ec2_sm.name]
-  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2RoleforSSM"
+resource "aws_iam_instance_profile" "LT_profile" {
+  name = "Launch_template_profile"
+  role = aws_iam_role.EC2_Role_SSM.name
+}
+
+data "aws_iam_policy_document" "assume_role" {
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "managed_policy" {
+  version = "2012-10-17"
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "ssm:DescribeAssociation",
+      "ssm:GetDeployablePatchSnapshotForInstance",
+      "ssm:GetDocument",
+      "ssm:DescribeDocument",
+      "ssm:GetManifest",
+      "ssm:GetParameters",
+      "ssm:ListAssociations",
+      "ssm:ListInstanceAssociations",
+      "ssm:PutInventory",
+      "ssm:PutComplianceItems",
+      "ssm:PutConfigurePackageResult",
+      "ssm:UpdateAssociationStatus",
+      "ssm:UpdateInstanceAssociationStatus",
+      "ssm:UpdateInstanceInformation"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "ssmmessages:CreateControlChannel",
+      "ssmmessages:CreateDataChannel",
+      "ssmmessages:OpenControlChannel",
+      "ssmmessages:OpenDataChannel"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "ec2messages:AcknowledgeMessage",
+      "ec2messages:DeleteMessage",
+      "ec2messages:FailMessage",
+      "ec2messages:GetEndpoint",
+      "ec2messages:GetMessages",
+      "ec2messages:SendReply"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "cloudwatch:PutMetricData"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeInstanceStatus"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "ds:CreateComputer",
+      "ds:DescribeDirectories"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:DescribeLogGroups",
+      "logs:DescribeLogStreams",
+      "logs:PutLogEvents"
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetBucketLocation",
+      "s3:PutObject",
+      "s3:GetObject",
+      "s3:GetEncryptionConfiguration",
+      "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts",
+      "s3:ListBucket",
+      "s3:ListBucketMultipartUploads"
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "SSM_policy" {
+  name        = "EC2_SSM-policy"
+  description = "allows EC2 to connect to SSM"
+  policy      = data.aws_iam_policy_document.managed_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "policy-attach" {
+  role       = aws_iam_role.EC2_Role_SSM.name
+  policy_arn = aws_iam_policy.SSM_policy.arn
+}
+
+
+# ==================== Target Groups ====================
+
+resource "aws_lb_target_group" "web-tg" {
+  name                 = "WebTG"
+  port                 = 80
+  protocol             = "HTTP"
+  vpc_id               = aws_vpc.main.id
+  deregistration_delay = var.dereg-delay
+
+  tags = {
+    Name = "WebTG"
+  }
+}
+
+resource "aws_lb" "web-lb" {
+  name               = "WebALB"
+  internal           = false
+  load_balancer_type = "application"
+  security_groups    = [aws_security_group.ALBSG.id]
+
+  subnets = [aws_subnet.Public_Subnet1.id, aws_subnet.Public_Subnet2.id]
+
+  tags = {
+    Name = "WebALB"
+  }
+}
+
+resource "aws_lb_listener" "front_end" {
+  load_balancer_arn = aws_lb.web-lb.arn
+  port              = "80"
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web-tg.arn
+  }
+}
+
+
+# ==================== Launch Template ====================
+data "aws_ami" "myami" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["amzn2-ami-hvm*"]
+  }
+
+  filter {
+    name   = "root-device-type"
+    values = ["ebs"]
+  }
+
+  filter {
+    name   = "virtualization-type"
+    values = ["hvm"]
+  }
+}
+
+resource "aws_launch_template" "WebLT" {
+  name_prefix = "Web_resource_template"
+
+  block_device_mappings {
+    device_name = "/dev/sdf"
+    ebs {
+      volume_size = 8
+    }
+  }
+
+  iam_instance_profile {
+    name = aws_iam_instance_profile.LT_profile.name
+  }
+
+  image_id      = data.aws_ami.myami.id
+  instance_type = var.instance_type
+
+  monitoring {
+    enabled = true
+  }
+
+  vpc_security_group_ids = [aws_security_group.WebSG.id]
+
+  tag_specifications {
+    resource_type = "instance"
+
+    tags = {
+      Name = "intance-web-template"
+    }
+  }
+
+  user_data = filebase64("${var.script_path}/script.sh")
 }
